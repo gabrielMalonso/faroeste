@@ -87,6 +87,23 @@ test('tiro acerta bandido colado no jogador', () => {
   assert.equal(e.bandidos[0]!.estado, 'morre')
 })
 
+test('encostado na borda da tela, o tiro ainda acerta quem está colado, e o bandido ataca', () => {
+  for (const [borda, lado] of [[0.45, B.ESQ], [12.35, B.DIR]] as const) {
+    const prepara = () => {
+      const e = vazio(borda)
+      const x = borda + (lado === B.ESQ ? -0.03 : 0.03)
+      e.bandidos.push({ id: 50, tipo: 'pistoleiro', x, y: 0, ax: x, ay: 0, vx: 0, vy: 0, olha: 1, plano: 0, estado: 'anda', fixo: false, distancia: 4, mira: 0, t: 0, passo: 0 })
+      return e
+    }
+    const e = prepara()
+    anda(e, 3, lado | B.TIRO)
+    assert.equal(e.bandidos[0]!.estado, 'morre', `borda ${borda}`)
+    const f = prepara()
+    anda(f, 5, 0)
+    assert.equal(f.bandidos[0]!.estado, 'mira', `borda ${borda}`)
+  }
+})
+
 test('perder todas as vidas acaba o jogo e continuar devolve ao mesmo ponto', () => {
   const e = novoEstado(1)
   anda(e, 60 * 3, B.DIR)
