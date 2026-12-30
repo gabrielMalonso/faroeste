@@ -63,3 +63,7 @@ arte/estudo-estilo/renderizar.sh --rascunho     # mais rápido
 arte/estudo-estilo/renderizar.sh anime anime-perto   # só alguns; -perto é o close do herói
 arte/estudo-estilo/animar.sh cartum              # vídeo da perseguição (ou cartumtarde)
 ```
+
+## Licença
+
+[MIT](LICENSE).
