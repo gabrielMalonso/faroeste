@@ -1,6 +1,7 @@
 /** Desenha o estado da simulação. Aqui não existe regra de jogo. */
 import * as Phaser from 'phaser'
 import { alturaJogador, avancar, B, continuar, entrar, HZ, novoEstado, type Bandido, type Estado, type Evento, type Jogador } from '../sim/sim.ts'
+import { Gravador, reproduzir, type Replay } from '../sim/replay.ts'
 import { Controles } from './controles.ts'
 import { poseBandido, poseJogador, type Pose } from './poses.ts'
 import { alternarMudo, ligarSom, tocar } from './sons.ts'
@@ -37,7 +38,12 @@ export class Rua extends Phaser.Scene {
   private seta!: Texto
   private titulo!: Phaser.GameObjects.Container
   private sobra = 0
-  private tela: 'titulo' | 'jogo' | 'pausa' | 'botoes' = 'titulo'
+  private tela: 'titulo' | 'jogo' | 'pausa' | 'botoes' | 'foto' = 'titulo'
+  private gravador: Gravador | undefined
+  private errou = false
+  private recado!: Texto
+  /** só as verificações mexem nisto */
+  velocidade = 1
   private motivoPausa = ''
   private ligados = 0
   private dicaControle!: Texto
@@ -83,8 +89,13 @@ export class Rua extends Phaser.Scene {
     ]
     this.aviso = this.add.text(960, 430, '', { ...estilo, fontSize: '92px', strokeThickness: 16, align: 'center' }).setOrigin(0.5)
     this.seta = this.add.text(1800, 470, '➜', { ...estilo, fontSize: '120px', color: '#ffd23f' }).setOrigin(0.5)
-    for (const t of [...this.placares, this.aviso, this.seta]) t.setScrollFactor(0).setDepth(CAMADA.placar)
+    this.recado = this.add.text(960, 1030, '', { ...estilo, fontSize: '32px' }).setOrigin(0.5).setAlpha(0)
+    for (const t of [...this.placares, this.aviso, this.seta, this.recado]) t.setScrollFactor(0).setDepth(CAMADA.placar)
     this.montarTitulo()
+    // fechou ou recarregou no meio da partida
+    window.addEventListener('pagehide', () => {
+      if (this.gravador && this.gravador.quadros > 300 && this.estado.situacao === 'jogando') void this.guardarReplay('saiu')
+    })
     this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => this.tecla(ev))
   }
 
@@ -161,7 +172,7 @@ export class Rua extends Phaser.Scene {
       lista(560, 'UM JOGADOR\nAndar e mirar: setas ou WASD\nTiro: Z, J ou F (pode segurar)\nPulo: X, K, G ou espaço'),
       lista(1360, 'DOIS JOGADORES: aperte ENTER\nBigode: WASD, tiro F, pulo G\nBarba: setas, tiro vírgula, pulo ponto\nou um controle para cada um'),
       this.dicaControle,
-      t(968, 'Cima + pulo: sobe na varanda     Baixo + pulo: desliza ou desce     P: pausa     M: som', 31, '#ffd23f'),
+      t(968, 'Cima + pulo: sobe na varanda    Baixo + pulo: desliza ou desce    P: pausa     M: som     R: guardar replay', 28, '#ffd23f'),
     ]).setScrollFactor(0).setDepth(CAMADA.aviso)
   }
 
@@ -179,6 +190,7 @@ export class Rua extends Phaser.Scene {
     }
     if (ev.code === 'KeyP' || ev.code === 'Escape') this.pausar()
     if (ev.code === 'Enter') this.segundo()
+    if (ev.code === 'KeyR' && this.gravador) void this.guardarReplay('pedido')
   }
 
   private pausar(motivo = ''): void {
@@ -190,7 +202,33 @@ export class Rua extends Phaser.Scene {
   /** Começa em dupla ou põe mais alguém na partida. */
   private segundo(): void {
     if (this.tela === 'titulo') this.comecar(2)
-    else if (this.tela === 'jogo' && this.estado.jogadores.length < 2 && this.estado.situacao === 'jogando') entrar(this.estado)
+    else if (this.tela === 'jogo' && this.estado.jogadores.length < 2 && this.estado.situacao === 'jogando') {
+      this.gravador?.acao('entrar')
+      entrar(this.estado)
+    }
+  }
+
+  /** Manda a partida gravada para o servidor do jogo. Sem ele (no `pnpm dev`, por exemplo), não faz nada. */
+  async guardarReplay(motivo: string, detalhe?: string): Promise<string | undefined> {
+    const g = this.gravador
+    if (!g) return undefined
+    const corpo = new Blob([JSON.stringify(g.fechar(this.estado, motivo, detalhe))], { type: 'application/json' })
+    if (motivo === 'saiu') navigator.sendBeacon('relatos', corpo)
+    else {
+      const ok = await fetch('relatos', { method: 'POST', body: corpo }).then((r) => r.ok, () => false)
+      if (motivo === 'pedido') {
+        this.recado.setText(ok ? 'Replay guardado!' : 'Não consegui guardar o replay').setAlpha(1)
+        this.tweens.add({ targets: this.recado, alpha: 0, delay: 1400, duration: 500 })
+      }
+    }
+    return g.replay.id
+  }
+
+  /** Mostra uma partida gravada, parada no quadro pedido. */
+  fotografar(replay: Replay, quadro: number): void {
+    this.estado = reproduzir(replay, quadro)
+    this.gravador = undefined
+    this.tela = 'foto'
   }
 
   /** Start: no título começa, no jogo pausa; num segundo controle, faz o segundo jogador entrar. */
@@ -223,7 +261,10 @@ export class Rua extends Phaser.Scene {
   }
 
   private comecar(jogadores: number): void {
-    this.estado = novoEstado(jogadores, (Date.now() & 0x7fffffff) || 1)
+    const semente = (Date.now() & 0x7fffffff) || 1
+    this.estado = novoEstado(jogadores, semente)
+    this.gravador = new Gravador(semente, jogadores, `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`, __VERSAO__, __REGRAS__)
+    this.errou = false
     this.tela = 'jogo'
     ligarSom()
     this.sobra = 0
@@ -236,6 +277,8 @@ export class Rua extends Phaser.Scene {
       this.quadroDoJogo(delta)
     } catch (erro) {
       console.error('erro no quadro', erro)
+      if (!this.errou) void this.guardarReplay('erro', erro instanceof Error ? (erro.stack ?? erro.message) : String(erro))
+      this.errou = true
     }
   }
 
@@ -248,19 +291,27 @@ export class Rua extends Phaser.Scene {
     const apertou = (b: number) => entradas.some((v, i) => v & b && !((this.antes[i] ?? 0) & b))
     if (this.tela === 'titulo' && apertou(B.TIRO | B.PULO)) this.comecar(1)
     else if (this.tela === 'jogo' && e.situacao !== 'jogando' && e.t > 70 && apertou(B.TIRO)) {
-      if (e.situacao === 'perdeu') continuar(e)
+      if (e.situacao === 'perdeu') {
+        this.gravador?.acao('continuar')
+        continuar(e)
+      }
       else {
         this.tela = 'titulo'
         this.estado = novoEstado(1)
+        this.gravador = undefined
       }
     }
     this.antes = entradas
     if (this.tela === 'jogo') {
-      this.sobra = Math.min(this.sobra + delta / 1000, 0.1)
+      this.sobra = Math.min(this.sobra + (delta / 1000) * this.velocidade, 0.1 * this.velocidade)
       while (this.sobra >= 1 / HZ) {
         this.sobra -= 1 / HZ
+        this.gravador?.passo(entradas)
         avancar(this.estado, entradas)
-        for (const ev of this.estado.eventos) this.efeito(ev)
+        for (const ev of this.estado.eventos) {
+          this.efeito(ev)
+          if (ev.tipo === 'fim' || ev.tipo === 'vitoria') void this.guardarReplay(this.estado.situacao)
+        }
       }
     }
     this.desenhar(this.tela === 'jogo' ? this.sobra * HZ : 1)

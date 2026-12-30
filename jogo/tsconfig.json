@@ -4,5 +4,5 @@
     "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noUnusedParameters": true, "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "types": ["vite/client", "node"]
   },
-  "include": ["src", "testes"]
+  "include": ["src", "testes", "ferramentas", "vite.config.ts"]
 }

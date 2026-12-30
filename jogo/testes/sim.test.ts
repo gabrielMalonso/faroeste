@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ALTURA_VARANDA, avancar, B, continuar, entrar, novoEstado, type Estado } from '../src/sim/sim.ts'
+import { Gravador, reproduzir, resumir } from '../src/sim/replay.ts'
+import { decidir, jogarSozinho } from '../ferramentas/robos.ts'
 import { poseBandido, poseJogador } from '../src/tela/poses.ts'
 
 const anda = (e: Estado, n: number, ...b: number[]) => {
@@ -13,27 +15,6 @@ const vazio = (x = 2) => {
   e.proximaChegada = 9999
   e.jogadores[0]!.x = x
   return e
-}
-
-/** Robô simples: avança atirando, desvia de bala e foge de dinamite. */
-function robo(e: Estado, id: number): number {
-  const j = e.jogadores[id]!
-  const vivos = e.bandidos.filter((b) => b.estado !== 'morre' && b.estado !== 'cai')
-  const alvo = vivos.sort((a, b) => Math.abs(a.x - j.x) - Math.abs(b.x - j.x))[0]
-  const perigo = e.balas.some((b) => b.dono < 0 && Math.abs(b.x - j.x) < 1.5 && (j.x - b.x) * b.vx > 0 && b.y < j.y + 1.9)
-  const bomba = e.dinamites.find((d) => Math.abs(d.x - j.x) < 1.8)
-  if (bomba) return (bomba.x > j.x ? B.ESQ : B.DIR) | (e.quadro % 40 === 0 ? B.PULO : 0)
-  if (perigo && e.quadro % 3 === 0) return B.PULO | B.TIRO
-  if (!alvo) return B.DIR | B.TIRO
-  const dx = alvo.x - j.x
-  if (alvo.y > j.y + 1) {
-    const falta = Math.abs(dx) - (alvo.y - j.y)
-    const lado = dx > 0 ? B.DIR : B.ESQ
-    if (Math.abs(dx) < 0.3) return B.CIMA | B.TIRO
-    return Math.abs(falta) < 0.8 ? lado | B.CIMA | B.TIRO : (falta > 0 ? lado : lado === B.DIR ? B.ESQ : B.DIR) | B.TIRO
-  }
-  if (Math.abs(dx) > 5) return (dx > 0 ? B.DIR : B.ESQ) | B.TIRO
-  return (e.quadro % 24 === 0 ? (dx > 0 ? B.DIR : B.ESQ) : 0) | B.TIRO
 }
 
 test('anda, para e não sai da tela', () => {
@@ -118,45 +99,39 @@ test('perder todas as vidas acaba o jogo e continuar devolve ao mesmo ponto', ()
   assert.equal(e.jogadores[0]!.vidas, 3)
 })
 
-/** Alguém começando: reage atrasado, erra o desvio e larga o gatilho de vez em quando. */
-function novato(e: Estado, lembra: { b: number }): number {
-  if (e.quadro % 22 === 0) lembra.b = (e.quadro / 22) % 4 === 3 ? 0 : robo(e, 0)
-  return lembra.b
-}
-
-test('um novato sofre, mas chega ao fim', (t) => {
-  for (const semente of [1, 2, 3]) {
-    const e = novoEstado(1, semente)
-    const lembra = { b: 0 }
-    let continuou = 0
-    let mortes = 0
-    while (e.situacao !== 'venceu' && e.quadro < 60 * 60 * 15) {
-      if (e.situacao === 'perdeu') {
-        continuou++
-        continuar(e)
+test('robôs de todos os níveis terminam a fase, sozinhos e em dupla, e o replay refaz a partida igual', () => {
+  for (const nivel of ['novato', 'mediano', 'craque'] as const) {
+    for (const jogadores of [1, 2]) {
+      for (const semente of [1, 2, 3]) {
+        const p = jogarSozinho(nivel, jogadores, semente)
+        assert.equal(p.estado.situacao, 'venceu', `${nivel}, ${jogadores} jogador(es), semente ${semente}: parou na parada ${p.estado.parada + 1}`)
+        // passa por texto, como no arquivo
+        assert.equal(resumir(reproduzir(JSON.parse(JSON.stringify(p.replay)))), p.replay.resumo)
       }
-      avancar(e, [novato(e, lembra)])
-      mortes += e.eventos.filter((v) => v.tipo === 'morte').length
     }
-    t.diagnostic(`semente ${semente}: ${e.situacao} em ${(e.quadro / 60).toFixed(0)} s, ${mortes} mortes, ${continuou} continue(s), parada ${e.parada}`)
-    assert.equal(e.situacao, 'venceu')
   }
 })
 
-test('a fase dá para terminar, sozinho e em dupla', (t) => {
-  for (const n of [1, 2]) {
-    const e = novoEstado(n, 7)
-    let continuou = 0
-    while (e.situacao !== 'venceu' && e.quadro < 60 * 60 * 12) {
-      if (e.situacao === 'perdeu') {
-        continuou++
-        continuar(e)
-      }
-      avancar(e, e.jogadores.map((_, i) => robo(e, i)))
+test('o replay guarda quem entrou no meio e quem continuou', () => {
+  const g = new Gravador(5, 1, 'teste-001')
+  const e = novoEstado(1, 5)
+  let continuou = 0
+  for (let i = 0; i < 60 * 150; i++) {
+    if (i === 200) {
+      g.acao('entrar')
+      entrar(e)
     }
-    t.diagnostic(`${n} jogador(es): ${e.situacao} em ${(e.quadro / 60).toFixed(0)} s, ${e.derrubados} bandidos, ${continuou} continue(s)`)
-    assert.equal(e.situacao, 'venceu')
+    if (e.situacao === 'perdeu') {
+      continuou++
+      g.acao('continuar')
+      continuar(e)
+    }
+    const b = i < 400 ? [B.DIR, B.DIR] : [0, i % 50 ? 0 : B.PULO]
+    g.passo(b.slice(0, e.jogadores.length))
+    avancar(e, b)
   }
+  assert.ok(continuou > 0)
+  assert.equal(resumir(reproduzir(g.fechar(e, 'teste'))), resumir(e))
 })
 
 test('mesmas entradas dão sempre o mesmo jogo', () => {
@@ -215,7 +190,7 @@ test('todo desenho pedido existe, com dois jogadores apertando de tudo a fase in
     for (let i = 0; i < 60 * 180 && e.situacao !== 'venceu'; i++) {
       r = (Math.imul(r, 1103515245) + 12345) >>> 0
       // na maior parte do tempo joga de verdade, para passar por todas as paradas; segura os botões como gente
-      if (i % 7 === 0) botoes = r >>> 30 === 0 ? [(r >>> 8) & 63, (r >>> 16) & 63] : [robo(e, 0), robo(e, 1)]
+      if (i % 7 === 0) botoes = r >>> 30 === 0 ? [(r >>> 8) & 63, (r >>> 16) & 63] : [decidir(e, 0), decidir(e, 1)]
       avancar(e, botoes)
       if (e.situacao === 'perdeu') continuar(e)
       confereDesenhos(e)

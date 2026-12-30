@@ -16,15 +16,28 @@ Personagens, cenário e arte são originais: nada aqui vem de outro jogo.
 
 ## Jogar
 
+Precisa do Node 24 e do pnpm.
+
 ```bash
 cd jogo && pnpm install
-pnpm dev          # desenvolvimento, recarrega sozinho
-pnpm build && pnpm preview   # versão final em http://localhost:4173
-pnpm test         # regras do jogo
-node testes/navegador.mjs http://localhost:4173 /tmp/fotos   # joga no Chrome e tira fotos
+pnpm dev      # desenvolvimento, recarrega sozinho
+pnpm jogar    # versão final em http://localhost:4173, guardando os replays
 ```
 
 No Linux de casa o jogo fica no ar pelo serviço `faroeste` (`systemctl --user status|stop faroeste`), até reiniciar a máquina.
+
+## Verificar
+
+```bash
+pnpm verificar          # tudo, em menos de um minuto; fotos em jogo/verificacao/
+pnpm dificuldade 200    # robôs jogam 1.200 partidas sem tela e mostram onde se morre
+pnpm robo               # um robô joga a fase inteira no Chrome
+pnpm replay             # lista as partidas guardadas
+pnpm replay ultimo --fotos   # conta a última partida, com foto de cada momento
+```
+
+Toda partida fica gravada em `jogo/relatos/` (só nesta máquina, fora do git): a semente e os botões de cada quadro. O jogo
+grava quando a partida termina, quando dá erro, quando a página fecha e quando alguém aperta R.
 
 As regras ficam em `jogo/src/sim/` (sem tela nem som, 60 passos por segundo, mesmas entradas = mesmo jogo, pensando no
 online). `jogo/src/sim/fase.ts` diz onde cada bandido aparece. `jogo/src/tela/` cuida do desenho, teclas e sons.
