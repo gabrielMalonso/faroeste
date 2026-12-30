@@ -1,0 +1,1 @@
+{"largura": 480, "altura": 450, "pe": 0.09999999999999999, "colunas": 8, "total": 26, "anims": {"parado0": [0, 1], "parado45": [2, 3], "parado-45": [4, 5], "correr0": [6, 7, 8, 9, 10, 11, 12, 13], "pular0": [14, 15], "morrer": [16, 17, 18, 19, 20], "cair": [21, 22], "arremesso": [23, 24, 25]}}
