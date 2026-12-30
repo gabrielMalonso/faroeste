@@ -1,0 +1,22 @@
+name: verificar
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: jogo } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { package_json_file: jogo/package.json }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: jogo/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      # as telas no navegador ficam de fora: a máquina do GitHub não tem placa de vídeo
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm dificuldade 60

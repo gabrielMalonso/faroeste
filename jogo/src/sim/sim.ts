@@ -337,7 +337,7 @@ function atualizarBandido(e: Estado, b: Bandido): void {
     b.vx = b.olha * 2.3
     b.x += b.vx * DT
     b.passo += 2.3 * DT
-    if (naTela && (Math.abs(dx) < b.distancia || b.t > 230)) {
+    if ((naTela && (Math.abs(dx) < b.distancia || b.t > 230)) || Math.abs(dx) < 0.6) {
       b.estado = b.tipo === 'dinamiteiro' ? 'arremessa' : 'mira'
       b.t = 0
     }
@@ -422,10 +422,6 @@ function atualizarProjeteis(e: Estado): void {
     b.x += b.vx * DT
     b.y += b.vy * DT
     b.t++
-    if (b.x < e.cam - 0.3 || b.x > e.cam + LARGURA_TELA + 0.3 || b.y > 6.6 || b.y < -0.05) {
-      b.t = -1
-      continue
-    }
     if (b.dono >= 0) {
       const alvoB = e.bandidos.find((q) => q.estado !== 'morre' && q.estado !== 'cai' && passa((x, y) => Math.abs(q.x - x) < 0.36 && y > q.y && y < q.y + 1.85))
       if (alvoB) {
@@ -446,6 +442,8 @@ function atualizarProjeteis(e: Estado): void {
         matarJogador(e, j, b.x - b.vx)
       }
     }
+    // por último: na borda da tela, a bala pode nascer do lado de fora e ainda assim acertar quem está colado
+    if (b.x < e.cam - 0.3 || b.x > e.cam + LARGURA_TELA + 0.3 || b.y > 6.6 || b.y < -0.05) b.t = -1
   }
   for (const d of e.dinamites) {
     if (d.t < 0) continue
